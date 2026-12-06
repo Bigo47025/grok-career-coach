@@ -10,13 +10,13 @@ export const modelById = id => MODELS.find(m => m.id === id) || MODELS[0];
 // Rough rule of thumb for English: ~4 characters per token. Good enough for a "before you send" estimate.
 export const estimateTokens = text => Math.ceil(String(text || '').length / 4);
 
-// Expected output size per task, used only for the estimate shown before sending.
+// Expected output size per task (answer plus typical reasoning tokens), used only for the estimate shown before sending.
 export function expectedOutputTokens(task, opts = {}) {
   switch (task) {
-    case 'match': return 900;
-    case 'bullets': return 200 + 110 * Math.max(1, opts.bullets || 1);
-    case 'cover': return 650;
-    case 'interview': return 260 * (opts.count || 6);
+    case 'match': return 1200; // measured live: ~600 answer + ~600 reasoning tokens on grok-4.3
+    case 'bullets': return 400 + 150 * Math.max(1, opts.bullets || 1);
+    case 'cover': return 1000;
+    case 'interview': return 350 * (opts.count || 6);
     default: return 800;
   }
 }

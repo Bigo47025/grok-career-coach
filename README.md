@@ -54,6 +54,7 @@ browser ──POST /v1/responses (stream: true, store: false)──▶ api.x.ai
 - **Streaming JSON.** `sse.js` parses the event stream (frames can split anywhere), and `json.js` closes an incomplete JSON prefix on the fly, so the dashboard fills in while Grok is still writing. When the stream ends, the full reply is validated and normalized: scores are clamped, lists capped, unknown bullet ids dropped and missing ones kept as "unchanged".
 - **Bullet ids.** Each bullet is sent as `s0-i1-b2: text` (section, item, bullet). The schema makes Grok return the same ids, which is how accepted rewrites drop back into exactly the right place in your Resume Builder file.
 - **Fact guard.** `diff.js` runs a word-level LCS diff for the side-by-side view, and `newNumbers()` lists any number, percentage or dollar amount in a rewrite that appears nowhere in your resume.
+- **Tested live.** Besides the mocked browser tests, the Match tool was run end to end against the real API (streaming, `store: false`, JSON Schema output): the reply validated on the first try in about 14 seconds.
 - **Costs.** The estimate before sending is about 4 characters per token plus an expected output size per tool. Afterwards the app shows the real usage and `cost_in_usd_ticks` from the `response.completed` event (10<sup>10</sup> ticks = $1).
 
 ### Prompt design
@@ -75,7 +76,7 @@ Pasted text sits inside `<<< >>>` fences, and any fences inside the pasted text 
 - Your key is stored **only in this browser's localStorage** (`grok-career-coach:xai-key`) and sent **only to `https://api.x.ai`**. There is no server, no proxy, no analytics and no third-party requests (the end-to-end test fails if a request goes anywhere else). **Forget key** deletes it immediately.
 - Your job post, resume and results are saved in this browser (`grok-career-coach:v1`) and sent to xAI only when you press a Run button. Requests use `store: false`.
 - api.x.ai allows browser (CORS) requests, so no proxy is needed.
-- Calls are billed to your own xAI account. A full run of all four tools on a one-page resume is roughly 7k input and 4k output tokens, **about $0.02 with grok-4.3**.
+- Calls are billed to your own xAI account. A real Match analysis call on the demo resume with grok-4.3 used 1,282 input and 1,202 output tokens (593 of them reasoning) and cost **$0.0045**, so a full run of all four tools is **about 2-3 cents**.
 
 ## Tech
 
