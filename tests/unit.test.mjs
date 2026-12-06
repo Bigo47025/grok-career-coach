@@ -6,6 +6,7 @@ import { buildRequest, fillTemplate, clean, TASKS } from '../assets/js/prompts.j
 import { createSSEParser, interpretEvent } from '../assets/js/sse.js';
 import { parseJSONLoose, parsePartialJSON, validateMatch, validateBullets, validateInterview } from '../assets/js/json.js';
 import { wordDiff, newNumbers } from '../assets/js/diff.js';
+import { claimIssues, suggestSafer, reviewFlags, proseIssues, proseFlags, isBlocking } from '../assets/js/claims.js';
 import { builderToText, extractBullets, textToBuilder, applyBullets, parseResumeJSON } from '../assets/js/resume.js';
 import { estimateTokens, estimateCost, ticksToUsd, formatUsd, MODELS } from '../assets/js/cost.js';
 import { classifyError, streamResponse, API_URL } from '../assets/js/api.js';
@@ -175,6 +176,78 @@ await test('newNumbers flags invented metrics only', () => {
   assert.deepEqual(newNumbers('cut by 18%', 'reduced by 18%'), []);
   assert.deepEqual(newNumbers('a', 'managed 3 warehouses', 'weekly reports for 3 warehouses'), []);
   assert.deepEqual(newNumbers('a', 'saved $40k'), ['$40k']);
+});
+
+// ---- overclaims (local, no API call)
+const LEADERSHIP = 'Made a dashboard in Power BI for the leadership team showing on-time delivery.';
+await test('claimIssues flags presenting to leadership when the resume only says the work was for them', () => {
+  const issues = claimIssues(LEADERSHIP, 'Presented a Power BI dashboard of on-time delivery to the leadership team.');
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].kind, 'verb');
+  assert.match(issues[0].why, /presented to leadership/i);
+  assert.match(issues[0].why, /for the leadership team/i);
+  assert.match(issues[0].quote, /for the leadership team/i);
+  assert.match(issues[0].safer, /for the leadership team/i);
+  assert.doesNotMatch(issues[0].safer, /\bpresented\b/i);
+});
+await test('claimIssues flags ownership upgrades and leaves honest verb swaps alone', () => {
+  const led = claimIssues('Helped roll out barcode scanning across the store.', 'Led the barcode scanning rollout across the store.');
+  assert.equal(led[0].kind, 'ownership');
+  assert.match(led[0].why, /helped/i);
+  assert.match(led[0].safer, /helped with/i);
+  assert.doesNotMatch(led[0].safer, /\bled\b/i);
+  const owned = claimIssues('Responsible for weekly inventory reports for 3 warehouses.', 'Owned weekly inventory reporting for 3 warehouses.');
+  assert.equal(owned[0].kind, 'ownership');
+  assert.match(owned[0].safer, /^Responsible for/);
+  assert.equal(claimIssues('Made a dashboard in Power BI.', 'Built a dashboard in Power BI.').length, 0);
+  assert.equal(claimIssues('Worked with vendors to fix late shipments.', 'Partnered with vendors to fix late shipments.').length, 0);
+  assert.equal(claimIssues(LEADERSHIP, LEADERSHIP).length, 0);
+  assert.equal(claimIssues('Presented the roadmap to the leadership team.', 'Presented the quarterly roadmap to the leadership team.').length, 0);
+});
+await test('claimIssues flags scope words that the resume does not use', () => {
+  const issues = claimIssues('Built dashboards for the operations team.', 'Built enterprise-wide dashboards for the executive team.');
+  assert.ok(issues.some(i => i.kind === 'scope' && /enterprise-wide/i.test(i.word)));
+  assert.ok(issues.some(i => i.kind === 'scope' && /executive team/i.test(i.word)));
+  assert.ok(issues.every(i => !/\benterprise-wide\b/i.test(i.safer) && !/\bexecutive\b/i.test(i.safer)));
+});
+await test('reviewFlags keeps number and fact flags and blocks stretched wording', () => {
+  const flags = reviewFlags({ original: 'Helped the team ship the report.', rewritten: 'Led the launch and cut cost by 40%.', changed_facts: true });
+  assert.ok(flags.some(f => f.text === 'Model says a fact changed'));
+  assert.ok(flags.some(f => /40%/.test(f.text)));
+  assert.ok(flags.some(f => f.kind === 'stretch'));
+  assert.equal(isBlocking(flags), true);
+  const placeholder = reviewFlags({ original: 'Worked with vendors.', rewritten: 'Worked with vendors [add a number].', changed_facts: false });
+  assert.equal(placeholder.some(f => f.cls === 'warn'), true);
+  assert.equal(isBlocking(placeholder), false);
+});
+await test('a supported model verdict does not hide a local stretch; a stretched verdict is shown', () => {
+  const still = reviewFlags({ original: LEADERSHIP, rewritten: 'Presented the dashboard to the leadership team.', claim: { verdict: 'supported', why: 'fine', quote: LEADERSHIP, safer: '' } });
+  assert.ok(still.some(f => f.kind === 'stretch' && /presented to leadership/i.test(f.why)));
+  const fromModel = reviewFlags({ original: 'Built weekly KPI reports.', rewritten: 'Built weekly KPI reports the directors relied on.', claim: { verdict: 'stretched', why: 'Reliance is not in the resume.', quote: 'Built weekly KPI reports.', safer: 'Built weekly KPI reports.' } });
+  assert.equal(fromModel.filter(f => f.kind === 'stretch').length, 1);
+  assert.match(fromModel.find(f => f.kind === 'stretch').why, /Reliance/);
+  assert.equal(isBlocking(fromModel), true);
+});
+await test('proseIssues checks cover-letter and summary sentences against the resume', () => {
+  const presented = proseIssues('Jordan presented the on-time delivery dashboard to the leadership team.', resumeText);
+  assert.equal(presented.length, 1);
+  assert.match(presented[0].quote, /for the leadership team/i);
+  assert.match(presented[0].why, /presented to leadership/i);
+  const owned = proseIssues('I own the weekly inventory reports for three warehouses.', resumeText);
+  assert.equal(owned[0].kind, 'ownership');
+  assert.match(owned[0].quote, /inventory reports/i);
+  assert.match(owned[0].safer, /am responsible for/i);
+  const owns = proseIssues('Jordan owns the weekly inventory reports for three warehouses.', resumeText);
+  assert.match(owns[0].safer, /is responsible for/i);
+  const clean = proseFlags('Jordan built an Excel model that cut overstock by 18%.', resumeText);
+  assert.equal(clean.length, 0);
+  const merged = proseFlags('Jordan built the Excel model.', resumeText, [{ id: 'p0', verdict: 'stretched', sentence: 'Jordan built the Excel model.', why: 'The model added a tool.', quote: 'Excel', safer: 'Jordan used Excel.' }]);
+  assert.equal(merged.length, 1);
+  assert.match(merged[0].why, /added a tool/);
+});
+await test('suggestSafer drops the stretched verb and keeps a supported audience', () => {
+  const safer = suggestSafer(LEADERSHIP, 'Presented a Power BI dashboard of on-time delivery to the leadership team.', { kind: 'verb', word: 'presented' });
+  assert.equal(safer, 'Made a Power BI dashboard of on-time delivery for the leadership team.');
 });
 
 // ---- resume import/export
