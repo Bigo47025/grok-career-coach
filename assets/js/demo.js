@@ -80,16 +80,17 @@ export const DEMO = {
     risks: ['SQL is listed as basic while the job asks for advanced', 'Several bullets describe duties ("responsible for", "worked with") rather than outcomes', 'No explicit evidence of presenting findings'],
   },
   bullets: { bullets: [
-    { id: 's0-i0-b0', rewritten: 'Owned weekly inventory reporting for 3 warehouses to support inventory planning.', keywords_used: ['inventory planning'], changed_facts: false, note: 'Swapped "Responsible for" for an ownership verb and mirrored "inventory planning".' },
+    { id: 's0-i0-b0', rewritten: 'Prepared weekly inventory reports for 3 warehouses to support inventory planning.', keywords_used: ['inventory planning'], changed_facts: false, note: 'Replaced "Responsible for" with a plain verb and mirrored "inventory planning".' },
     { id: 's0-i0-b1', rewritten: 'Built an Excel demand-forecasting model for seasonal demand that cut overstock by 18%.', keywords_used: ['demand forecasting'], changed_facts: false, note: 'Already strong. Mirrored the job\'s exact phrase.' },
     { id: 's0-i0-b2', rewritten: 'Partnered with vendors to resolve late shipments [add a number: vendors or days saved].', keywords_used: ['vendor performance'], changed_facts: false, note: 'Add how many vendors or how much faster shipments arrived if you know it.' },
-    { id: 's0-i0-b3', rewritten: 'Built a Power BI dashboard tracking on-time delivery for the leadership team.', keywords_used: ['dashboards', 'on-time delivery'], changed_facts: false, note: 'If you presented it yourself, say so: the job asks for presenting to leadership.' },
+    // Intentionally stretched example: the resume says the dashboard was for the leadership team, not that Jordan presented it. changed_facts stays false so the model's own flag would miss it.
+    { id: 's0-i0-b3', rewritten: 'Presented a Power BI dashboard of on-time delivery to the leadership team.', keywords_used: ['dashboards', 'on-time delivery'], changed_facts: false, note: 'Mirrors the job post. The resume does not say you presented.' },
     { id: 's0-i1-b0', rewritten: 'Reconciled inventory counts and corrected discrepancies in the stock system.', keywords_used: ['inventory'], changed_facts: false, note: 'Same facts, stronger verbs.' },
     { id: 's0-i1-b1', rewritten: 'Helped roll out barcode scanning, a process improvement that cut monthly inventory counts from 3 days to 1.', keywords_used: ['process improvement'], changed_facts: false, note: 'Named it as process improvement, which the job lists as a duty.' },
   ] },
   cover: `Northwind's plan to turn inventory and delivery data into decisions across three distribution centers is exactly the work I have been doing on a smaller scale, and I would love to do it as your Operations Analyst.
 
-At Bluebird Home Goods I own the weekly inventory reports for three warehouses. I built an Excel model that predicted seasonal demand, and it cut overstock by 18%. I also built a Power BI dashboard that shows our leadership team on-time delivery at a glance.
+At Bluebird Home Goods I am responsible for the weekly inventory reports for three warehouses. I built an Excel model that predicted seasonal demand, and it cut overstock by 18%. I also built a Power BI dashboard that shows our leadership team on-time delivery at a glance.
 
 Before that, at Sample Outfitters, I counted and reconciled inventory and helped roll out barcode scanning, which took our monthly counts from three days to one. That is the kind of process improvement I want to keep doing at Northwind's scale.
 

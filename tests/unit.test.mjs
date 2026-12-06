@@ -231,6 +231,7 @@ await test('claimIssues flags ownership upgrades and leaves honest verb swaps al
   assert.equal(claimIssues('Worked with vendors to fix late shipments.', 'Partnered with vendors to fix late shipments.').length, 0);
   assert.equal(claimIssues(LEADERSHIP, LEADERSHIP).length, 0);
   assert.equal(claimIssues('Presented the roadmap to the leadership team.', 'Presented the quarterly roadmap to the leadership team.').length, 0);
+  assert.equal(claimIssues(resumeText, 'The main gaps are advanced SQL and clear evidence of presenting to leadership.').length, 0);
 });
 await test('claimIssues flags scope words that the resume does not use', () => {
   const issues = claimIssues('Built dashboards for the operations team.', 'Built enterprise-wide dashboards for the executive team.');
@@ -272,6 +273,23 @@ await test('proseIssues checks cover-letter and summary sentences against the re
   const merged = proseFlags('Jordan built the Excel model.', resumeText, [{ id: 'p0', verdict: 'stretched', sentence: 'Jordan built the Excel model.', why: 'The model added a tool.', quote: 'Excel', safer: 'Jordan used Excel.' }]);
   assert.equal(merged.length, 1);
   assert.match(merged[0].why, /added a tool/);
+});
+await test('the demo bullet for the leadership dashboard is a canned stretch, and the other example output is clean', () => {
+  const stretched = DEMO.bullets.bullets.find(b => b.id === 's0-i0-b3');
+  const original = sent.find(s => s.id === stretched.id);
+  const flags = reviewFlags({ original: original.text, rewritten: stretched.rewritten, changed_facts: stretched.changed_facts }, resumeText);
+  assert.equal(stretched.changed_facts, false);
+  assert.ok(flags.some(f => f.kind === 'stretch' && /presented to leadership/i.test(f.why)));
+  assert.match(flags.find(f => f.kind === 'stretch').quote, /for the leadership team/);
+  for (const other of DEMO.bullets.bullets) {
+    if (other.id === stretched.id) continue;
+    const src = sent.find(s => s.id === other.id);
+    const f = reviewFlags({ original: src.text, rewritten: other.rewritten, changed_facts: other.changed_facts }, resumeText);
+    assert.equal(f.some(x => x.kind === 'stretch'), false, other.id + ' ' + JSON.stringify(f));
+  }
+  assert.equal(proseFlags(DEMO.cover, resumeText).length, 0);
+  assert.equal(proseFlags(DEMO.match.summary, resumeText).length, 0);
+  for (const s of DEMO.match.strengths) assert.equal(proseFlags(s, resumeText).length, 0, s);
 });
 await test('suggestSafer drops the stretched verb and keeps a supported audience', () => {
   const safer = suggestSafer(LEADERSHIP, 'Presented a Power BI dashboard of on-time delivery to the leadership team.', { kind: 'verb', word: 'presented' });

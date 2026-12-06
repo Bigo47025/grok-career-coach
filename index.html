@@ -48,6 +48,7 @@
         <div class="row"><button type="button" class="btn primary sm" id="keySave">Save key in this browser</button><button type="button" class="btn sm danger" id="keyForget">Forget key</button></div>
         <p class="hint" id="keyHelp"><strong>Where your key goes:</strong> it is saved only in this browser's localStorage and sent only to <code>https://api.x.ai</code> over HTTPS. There is no server, no analytics and no copy anywhere else. <em>Forget key</em> deletes it immediately. Don't save it on a shared computer.</p>
         <label class="field"><span>Model</span><select id="model"></select></label>
+        <label class="checkline" for="verifyToggle"><input type="checkbox" id="verifyToggle"><span><strong>Verify claims with Grok</strong><span class="hint">Optional second pass. Each claim is checked against a quote from your resume. It adds a small call; the estimate on Match, Bullets and Cover letter includes that cost when this is on. Local checks for new numbers and stretched wording always run.</span></span></label>
       </div>
     </section>
 

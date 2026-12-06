@@ -61,7 +61,12 @@ function bestQuote(resume, claim) {
     for (const w of cw) if (lw.has(w)) s += 1;
     if (s > score) { score = s; best = line; }
   }
-  return score ? best : '';
+  return score >= 2 ? best : '';
+}
+// "evidence of presenting" names a skill. It is not a claim that the person did it.
+function mentionedNotClaimed(text, word) {
+  if (!/ing$/i.test(word)) return false;
+  return new RegExp('\\b(?:of|for|in|about|without|no|with|to|experience)\\s+' + escRe(word) + '\\b', 'i').test(text);
 }
 function evidenceQuote(source, claim) {
   const src = String(source || '').trim();
@@ -142,7 +147,7 @@ export function claimIssues(source, rewritten) {
   };
   for (const entry of RISKY) {
     const word = foundWord(out, entry.words);
-    if (!word) continue;
+    if (!word || mentionedNotClaimed(out, word)) continue;
     const aliases = entry.words.concat(entry.id === 'own' ? ['ownership'] : []);
     if (aliases.some(w => hasWord(src, w))) continue;
     if (entry.ownership && supportedBy(src)) continue;
