@@ -84,6 +84,17 @@ export function validateBullets(raw, sent) {
   return { ok: errors.length === 0, errors, value };
 }
 
+const VERDICTS = ['supported', 'stretched', 'unsupported'];
+export function validateClaims(raw) {
+  const errors = [];
+  const claims = arr(raw && raw.claims).filter(c => c && typeof c.id === 'string' && c.id).map(c => {
+    const verdict = VERDICTS.includes(c.verdict) ? c.verdict : (errors.push('bad verdict ' + c.id), 'stretched');
+    return { id: str(c.id, 40), verdict, quote: str(c.quote, 300), why: str(c.why, 300) || (verdict === 'supported' ? '' : 'This wording goes beyond the resume.'), safer: verdict === 'supported' ? '' : str(c.safer, 600) };
+  });
+  if (!claims.length) errors.push('no claims');
+  return { ok: errors.length === 0, errors, value: { claims } };
+}
+
 export function validateInterview(raw) {
   const errors = [];
   const qs = arr(raw && raw.questions).filter(q => q && q.question).slice(0, 12).map(q => ({

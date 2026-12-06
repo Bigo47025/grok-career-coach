@@ -4,6 +4,7 @@ export const TASKS = {
   bullets: { template: 'bullets.md', schema: 'bullets.json', schemaName: 'tailored_bullets' },
   cover: { template: 'cover-letter.md', schema: null },
   interview: { template: 'interview.md', schema: 'interview.json', schemaName: 'interview_prep' },
+  verify: { template: 'verify.md', schema: 'verify.json', schemaName: 'claim_check' },
 };
 export const TONES = {
   confident: 'confident and direct, warm but not salesy',
@@ -22,8 +23,23 @@ export function fillTemplate(tpl, vars) {
 export function bulletsBlock(bullets) {
   return bullets.map(b => `${b.id}: ${clean(b.text, 600)}`).join('\n');
 }
+export function claimsBlock(claims) {
+  return (claims || []).map(c => `${c.id}: ${clean(c.text, 800)}`).join('\n');
+}
+// Stand-in claims used only to size the pre-send estimate. Bullets use the real lines.
+export function previewClaims(task, realBullets = []) {
+  if (task === 'bullets') return realBullets.map(b => ({ id: b.id, text: b.text || '' }));
+  if (task === 'match') return [
+    { id: 'summary', text: 'A two sentence recruiter summary of the match. '.repeat(8) },
+    { id: 'strength-0', text: 'A strength that quotes a resume result.' },
+    { id: 'strength-1', text: 'A strength that quotes a resume result.' },
+    { id: 'strength-2', text: 'A strength that quotes a resume result.' },
+  ];
+  if (task === 'cover') return [0, 1, 2, 3].map(i => ({ id: 'p' + i, text: 'A short cover letter paragraph using only resume facts. '.repeat(6) }));
+  return [];
+}
 // templates: { 'system.md': '...', 'match.md': '...' }  schemas: { 'match.json': {...} }
-export function buildRequest(task, { templates, schemas, job, resume, bullets = [], tone = 'confident', extra = '', count = 6, model, stream = true }) {
+export function buildRequest(task, { templates, schemas, job, resume, bullets = [], claims = [], tone = 'confident', extra = '', count = 6, model, stream = true }) {
   const t = TASKS[task];
   if (!t) throw new Error('Unknown task ' + task);
   if (!templates['system.md'] || !templates[t.template]) throw new Error('Prompt templates not loaded');
@@ -31,6 +47,7 @@ export function buildRequest(task, { templates, schemas, job, resume, bullets = 
     job: clean(job, LIMITS.job),
     resume: clean(resume, LIMITS.resume),
     bullets: bulletsBlock(bullets),
+    claims: claimsBlock(claims),
     tone: TONES[tone] || TONES.confident,
     extra: extra ? `- Also: ${clean(extra, 300)}` : '',
     count: Math.max(3, Math.min(10, count | 0 || 6)),
@@ -43,7 +60,7 @@ export function buildRequest(task, { templates, schemas, job, resume, bullets = 
     ],
     stream,
     store: false,
-    temperature: task === 'cover' ? 0.7 : 0.3,
+    temperature: task === 'cover' ? 0.7 : task === 'verify' ? 0 : 0.3,
   };
   if (t.schema) {
     if (!schemas[t.schema]) throw new Error('Schema not loaded: ' + t.schema);
