@@ -130,6 +130,64 @@ const RESUME = 'Sam Sample\nData Analyst\n\nEXPERIENCE\nAnalyst | Example Co | 2
   before = fs.readdirSync(dl); await click('[data-export-md]'); f = await waitDownload('.md', before);
   ok(f && /## Match analysis[\s\S]*## Tailored bullets[\s\S]*## Cover letter[\s\S]*## Interview prep/.test(fs.readFileSync(f, 'utf8')), 'Markdown report has all four sections');
 
+  // Local stretch check: one request, quote + safer wording, accept-all skips it.
+  const beforeStretch = apiCalls.length;
+  mock = req => { const ids = [...req.postData().matchAll(/(s\d+-i\d+-b\d+):/g)].map(x => x[1]); return { body: sse(JSON.stringify({ bullets: [
+    { id: ids[0], rewritten: 'Presented weekly KPI reports in Excel to managers', keywords_used: [], changed_facts: false, note: 'Mirrored presenting.' },
+    { id: ids[1], rewritten: 'Cleaned and prepared CRM data before each quarterly review', keywords_used: [], changed_facts: false, note: '' },
+  ] })) }; };
+  await tab('bullets');
+  ok(/claim check off \(about \$/.test(await text('[data-est="bullets"]')), 'estimate shows the extra cost while the claim check is off', await text('[data-est="bullets"]'));
+  await click('[data-run="bullets"]'); await waitIdle('bullets');
+  ok(apiCalls.length === beforeStretch + 1, 'local stretch check does not add an API call', String(apiCalls.length - beforeStretch));
+  let claim = await page.$eval('#panel-bullets .claim', el => el.innerText).catch(() => '');
+  ok(/does not say you presented/i.test(claim) && /From your resume/i.test(claim) && /Built weekly KPI reports in Excel for 4 teams/.test(claim), 'stretch flag explains why and quotes the resume', claim);
+  ok(claim.includes('Use safer wording'), 'stretch flag offers safer wording');
+  await click('[data-accept-safe]'); await sleep(150);
+  ok((await text('#accCount')) === '1 of 2 accepted', 'accept all skips the stretched bullet');
+  await click('#panel-bullets [data-safer-area="bullet"]'); await sleep(150);
+  ok(!/\bpresented\b/i.test(await page.$eval('#panel-bullets .bcard', el => el.innerText)), 'safer wording removes the stretched verb');
+
+  // Optional second pass: a subtle stretch the local list does not catch.
+  await page.click('#verifyToggle'); await sleep(200);
+  ok(/includes a claim check \(about \$/.test(await text('[data-est="bullets"]')), 'estimate includes the claim check when it is on', await text('[data-est="bullets"]'));
+  const beforeVerify = apiCalls.length;
+  mock = req => {
+    const body = JSON.parse(req.postData());
+    if (body.text && body.text.format && body.text.format.name === 'claim_check') {
+      const ids = [...body.input[1].content.matchAll(/^(s\d+-i\d+-b\d+):/gm)].map(m => m[1]);
+      return { body: sse(JSON.stringify({ claims: ids.map((id, n) => ({ id, verdict: n === 0 ? 'stretched' : 'supported', quote: 'Built weekly KPI reports in Excel for 4 teams', why: 'The resume lists the reports. It does not say managers used them to plan the week.', safer: 'Built weekly KPI reports in Excel for 4 teams.' })) })) };
+    }
+    const ids = [...req.postData().matchAll(/(s\d+-i\d+-b\d+):/g)].map(x => x[1]);
+    return { body: sse(JSON.stringify({ bullets: [
+      { id: ids[0], rewritten: 'Built weekly KPI reports in Excel for 4 teams, which managers used to plan the week.', keywords_used: [], changed_facts: false, note: '' },
+      { id: ids[1], rewritten: 'Cleaned and prepared CRM data before each quarterly review.', keywords_used: [], changed_facts: false, note: '' },
+    ] })) };
+  };
+  await click('[data-run="bullets"]'); await waitIdle('bullets');
+  ok(apiCalls.length === beforeVerify + 2, 'claim check sends a second request', String(apiCalls.length - beforeVerify));
+  const second = apiCalls[apiCalls.length - 1];
+  ok(second.body.text.format.name === 'claim_check' && second.body.temperature === 0 && second.body.store === false, 'second request is the claim check');
+  claim = await page.$eval('#panel-bullets .claim', el => el.innerText).catch(() => '');
+  ok(claim.includes('Stretched claim') && claim.includes('does not say managers used them') && claim.includes('Built weekly KPI reports in Excel for 4 teams'), 'second pass shows why and the resume quote', claim);
+  await click('[data-accept-safe]'); await sleep(150);
+  ok((await text('#accCount')) === '1 of 2 accepted', 'accept all skips a stretch found by the second pass');
+  await page.click('#verifyToggle'); await sleep(100);
+
+  // Prose surfaces, still with the local check only.
+  mock = () => ({ body: sse('I presented the weekly KPI reports to managers.\n\nThank you,\nSam Sample') });
+  await tab('cover'); await click('[data-run="cover"]'); await waitIdle('cover');
+  claim = await page.$eval('#panel-cover .claim', el => el.innerText).catch(() => '');
+  ok(/does not say you presented/i.test(claim) && /Built weekly KPI reports/.test(claim), 'cover letter flags a presentation the resume does not state', claim);
+  await click('#panel-cover [data-safer-area="cover"]'); await sleep(150);
+  ok(!/\bpresented\b/i.test(await page.$eval('#coverText', el => el.value)), 'cover safer wording drops the stretch');
+  mock = () => ({ body: sse(JSON.stringify({ ...MATCH, summary: 'Sam presented the weekly KPI reports to managers.' })) });
+  await tab('match'); await click('[data-run="match"]'); await waitIdle('match');
+  claim = await page.$eval('#panel-match .claim', el => el.innerText).catch(() => '');
+  ok(/does not say you presented/i.test(claim) && /Built weekly KPI reports/.test(claim), 'match summary flags a presentation the resume does not state', claim);
+  mock = () => ({ body: sse(JSON.stringify(MATCH)) });
+  await click('[data-run="match"]'); await waitIdle('match');
+
   // error states
   const errCase = async (name, mk, expect) => { mock = mk; await tab('match'); await click('[data-run="match"]'); await waitIdle('match'); const t = await text('#panel-match .status'); ok(t.includes(expect), name, t); };
   await errCase('bad key (HTTP 400 from xAI) shows key error', () => ({ status: 400, contentType: 'application/json', body: '{"code":"invalid-argument","error":"Incorrect API key provided."}' }), 'API key problem');
@@ -170,6 +228,15 @@ const RESUME = 'Sam Sample\nData Analyst\n\nEXPERIENCE\nAnalyst | Example Co | 2
   for (const t of ['bullets', 'cover', 'interview']) { await tab(t); await click(`[data-run="${t}"]`); await waitIdle(t); }
   ok((await page.$$('.bcard')).length === 6 && (await page.$$('.qcard')).length === 6 && (await page.$eval('#coverText', e => e.value)).includes('Jordan Example'), 'demo: all four tools show example output');
   ok(apiCalls.length === 0, 'demo mode makes no API calls');
+  await tab('bullets');
+  const demoClaim = await page.$eval('#panel-bullets .claim', el => el.innerText).catch(() => '');
+  ok((await text('#panel-bullets')).includes('EXAMPLE OUTPUT') && /presented to leadership/i.test(demoClaim) && /for the leadership team/i.test(demoClaim), 'demo: labeled example catches the leadership stretch and quotes the resume', demoClaim);
+  ok(demoClaim.includes('Use safer wording'), 'demo: safer wording is offered for the stretch');
+  await click('[data-accept-safe]'); await sleep(150);
+  ok((await text('#accCount')) === '5 of 6 accepted', 'demo: accept all skips the stretched bullet');
+  await click('#panel-bullets [data-safer-area="bullet"]'); await sleep(150);
+  const demoTailored = await page.$$eval('.bcard', els => { const card = els.find(e => /leadership/i.test(e.innerText)); const side = card && card.querySelectorAll('.bside p')[1]; return side ? side.innerText : ''; });
+  ok(!/\bpresented\b/i.test(demoTailored) && /for the leadership team/i.test(demoTailored), 'demo: safer wording drops presented and keeps the supported audience', demoTailored);
   await page.screenshot({ path: path.join(out, 'desktop-demo.png') });
 
   // phone
