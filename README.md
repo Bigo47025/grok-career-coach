@@ -109,6 +109,7 @@ npm i --no-save puppeteer-core && npm run e2e
 ```
 grok-career-coach/
 ├── .github/workflows/ci.yml
+├── ROADMAP.md
 ├── index.html
 ├── prompts/            # readable prompt templates + JSON schemas for structured output
 ├── assets/
@@ -131,6 +132,10 @@ grok-career-coach/
 ## Part of a free career toolkit
 
 [Resume Builder](https://bigo47025.github.io/resume-builder/) · [Cover Letter Builder](https://bigo47025.github.io/cover-letter-builder/) · [Job Application Tracker](https://bigo47025.github.io/job-application-tracker/) · [Job Finder add-on](https://bigo47025.github.io/job-finder-extension/) · [Job Post Decoder](https://bigo47025.github.io/job-post-decoder/) · [Interview Prep Cards](https://bigo47025.github.io/interview-prep-cards/)
+
+## Roadmap
+
+The next three improvements are in [ROADMAP.md](ROADMAP.md).
 
 ## License
 
