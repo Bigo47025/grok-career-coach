@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "properties": {
+    "score": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "summary": { "type": "string" },
+    "matched_skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": { "skill": { "type": "string" }, "evidence": { "type": "string" } },
+        "required": ["skill", "evidence"]
+      }
+    },
+    "missing_skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "skill": { "type": "string" },
+          "importance": { "type": "string", "enum": ["must", "nice"] },
+          "suggestion": { "type": "string" }
+        },
+        "required": ["skill", "importance", "suggestion"]
+      }
+    },
+    "keywords_to_mirror": { "type": "array", "items": { "type": "string" } },
+    "strengths": { "type": "array", "items": { "type": "string" }, "maxItems": 3 },
+    "risks": { "type": "array", "items": { "type": "string" }, "maxItems": 3 }
+  },
+  "required": ["score", "summary", "matched_skills", "missing_skills", "keywords_to_mirror", "strengths", "risks"]
+}

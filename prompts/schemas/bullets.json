@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "bullets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "rewritten": { "type": "string" },
+          "keywords_used": { "type": "array", "items": { "type": "string" } },
+          "changed_facts": { "type": "boolean" },
+          "note": { "type": "string" }
+        },
+        "required": ["id", "rewritten", "keywords_used", "changed_facts", "note"]
+      }
+    }
+  },
+  "required": ["bullets"]
+}

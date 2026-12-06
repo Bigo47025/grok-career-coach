@@ -1,0 +1,13 @@
+{
+  "name": "grok-career-coach",
+  "version": "1.0.0",
+  "description": "Tailor your resume to any job with the xAI Grok API: match score, honest bullet rewrites with a diff, cover letter and STAR interview prep. Bring your own key; it never leaves your browser.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "test": "node tests/unit.test.mjs",
+    "e2e": "node tests/e2e.cjs http://127.0.0.1:8080/",
+    "serve": "python3 -m http.server 8080"
+  }
+}

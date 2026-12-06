@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "properties": {
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "question": { "type": "string" },
+          "type": { "type": "string", "enum": ["behavioral", "role", "gap"] },
+          "why_asked": { "type": "string" },
+          "star": {
+            "type": "object",
+            "properties": {
+              "situation": { "type": "string" },
+              "task": { "type": "string" },
+              "action": { "type": "string" },
+              "result": { "type": "string" }
+            },
+            "required": ["situation", "task", "action", "result"]
+          },
+          "source_bullet": { "type": "string" }
+        },
+        "required": ["question", "type", "why_asked", "star", "source_bullet"]
+      }
+    }
+  },
+  "required": ["questions"]
+}

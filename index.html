@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Grok Career Coach: tailor your resume to any job with the xAI Grok API</title>
+<meta name="description" content="Paste a job post and your resume. Grok scores the match, rewrites your bullets for the job without inventing anything, drafts a cover letter and preps interview answers. Bring your own xAI API key; it stays in your browser. Free demo, no sign-up.">
+<meta name="theme-color" content="#4f46e5">
+<link rel="icon" href="assets/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="assets/img/icon-192.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Grok Career Coach: tailor your resume to any job">
+<meta property="og:description" content="Match score, honest bullet rewrites with a side-by-side diff, a cover letter and STAR interview prep, streamed live from the xAI Grok API. Your key never leaves your browser.">
+<meta property="og:url" content="https://bigo47025.github.io/grok-career-coach/">
+<meta property="og:image" content="https://bigo47025.github.io/grok-career-coach/docs/social-preview.png">
+<meta property="og:image:width" content="1280"><meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Grok Career Coach: tailor your resume to any job">
+<meta name="twitter:description" content="Match score, honest bullet rewrites, cover letter and interview prep, streamed live from the xAI Grok API. Bring your own key.">
+<meta name="twitter:image" content="https://bigo47025.github.io/grok-career-coach/docs/social-preview.png">
+<link rel="stylesheet" href="assets/css/fonts.css">
+<link rel="stylesheet" href="assets/css/base.css">
+<link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+<a class="skip" href="#inputs">Skip to the inputs</a>
+<header class="topbar">
+  <a class="brand" href="./" aria-label="Grok Career Coach home">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.4 7.2 18l.9-5.4-3.9-3.8 5.4-.8z"/></svg></span>
+    <span>Grok Career Coach<small>Tailor your resume to any job · bring your own key</small></span>
+  </a>
+  <span class="spacer"></span>
+  <div class="actions">
+    <button type="button" class="btn" id="demoBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>Try the demo</button>
+    <button type="button" class="btn" id="keyBtn" aria-controls="keyCard"><span class="dot" id="keyDot" aria-hidden="true"></span><span id="keyBtnTxt">Add API key</span></button>
+  </div>
+</header>
+
+<main class="layout" id="main">
+  <div class="pane inputs" id="inputs" tabindex="-1" aria-label="Inputs">
+    <section class="card" id="keyCard" aria-labelledby="keyH">
+      <div class="card-h"><h2 id="keyH">Your xAI API key</h2><span class="spacer"></span><span class="pill" id="keyState">No key</span></div>
+      <div class="card-b stack">
+        <p class="hint">This app calls the xAI Grok API straight from your browser using <strong>your own key</strong>, so calls are billed to your xAI account (usually a cent or two per full run). Get a key at <a href="https://console.x.ai" target="_blank" rel="noopener">console.x.ai</a>. No key? Use <strong>Try the demo</strong>.</p>
+        <label class="field"><span>API key</span>
+          <span class="keyrow"><input id="keyInput" type="password" autocomplete="off" spellcheck="false" placeholder="xai-..." aria-describedby="keyHelp"><button type="button" class="btn sm" id="keyShow" aria-pressed="false">Show</button></span>
+        </label>
+        <div class="row"><button type="button" class="btn primary sm" id="keySave">Save key in this browser</button><button type="button" class="btn sm danger" id="keyForget">Forget key</button></div>
+        <p class="hint" id="keyHelp"><strong>Where your key goes:</strong> it is saved only in this browser's localStorage and sent only to <code>https://api.x.ai</code> over HTTPS. There is no server, no analytics and no copy anywhere else. <em>Forget key</em> deletes it immediately. Don't save it on a shared computer.</p>
+        <label class="field"><span>Model</span><select id="model"></select></label>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="jobH">
+      <div class="card-h"><h2 id="jobH"><span class="num">1</span>Job post</h2><span class="spacer"></span><span class="hint" id="jobCount"></span></div>
+      <div class="card-b"><label class="field"><span class="sr-only">Job post text</span><textarea id="job" rows="9" placeholder="Paste the full job description here: title, duties, requirements."></textarea></label></div>
+    </section>
+
+    <section class="card" aria-labelledby="resH">
+      <div class="card-h"><h2 id="resH"><span class="num">2</span>Your resume</h2><span class="spacer"></span><span class="hint" id="resCount"></span></div>
+      <div class="card-b stack">
+        <div class="row wrap">
+          <label class="btn sm"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 15V3m0 0-5 5m5-5 5 5M5 21h14"/></svg>Upload .pdf or .txt<input type="file" id="resFile" accept=".pdf,.txt,application/pdf,text/plain" class="sr-only"></label>
+          <label class="btn sm">Open Resume Builder .json<input type="file" id="resJson" accept=".json,application/json" class="sr-only"></label>
+          <button type="button" class="btn sm" id="resBuilder">Use my Resume Builder data</button>
+        </div>
+        <label class="field"><span class="sr-only">Resume text</span><textarea id="resume" rows="12" placeholder="Paste your resume. Put each bullet on its own line starting with - or •"></textarea></label>
+        <p class="hint" id="resInfo" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+    <p class="privacy-note"><strong>Private by design.</strong> Your job post and resume are saved only in this browser and sent only to xAI when you press a Run button. Demo mode sends nothing.</p>
+  </div>
+
+  <div class="pane results" aria-label="Results">
+    <div class="demo-banner" id="demoBanner" hidden><strong>Example output.</strong> You're viewing pre-written results for a fictional job and resume. No API call is made. <button type="button" class="linkbtn" id="exitDemo">Use my own</button></div>
+    <div class="tabs" role="tablist" aria-label="Coach tools">
+      <button role="tab" id="tab-match" aria-controls="panel-match" aria-selected="true">Match</button>
+      <button role="tab" id="tab-bullets" aria-controls="panel-bullets" aria-selected="false" tabindex="-1">Bullets</button>
+      <button role="tab" id="tab-cover" aria-controls="panel-cover" aria-selected="false" tabindex="-1">Cover letter</button>
+      <button role="tab" id="tab-interview" aria-controls="panel-interview" aria-selected="false" tabindex="-1">Interview</button>
+      <button role="tab" id="tab-export" aria-controls="panel-export" aria-selected="false" tabindex="-1">Export</button>
+    </div>
+
+    <section class="panel" id="panel-match" role="tabpanel" aria-labelledby="tab-match"></section>
+    <section class="panel" id="panel-bullets" role="tabpanel" aria-labelledby="tab-bullets" hidden></section>
+    <section class="panel" id="panel-cover" role="tabpanel" aria-labelledby="tab-cover" hidden></section>
+    <section class="panel" id="panel-interview" role="tabpanel" aria-labelledby="tab-interview" hidden></section>
+    <section class="panel" id="panel-export" role="tabpanel" aria-labelledby="tab-export" hidden></section>
+  </div>
+</main>
+
+<footer class="family">
+  <span>Free career toolkit:</span>
+  <a href="https://bigo47025.github.io/resume-builder/">Resume Builder</a><span class="sep">·</span>
+  <a href="https://bigo47025.github.io/cover-letter-builder/">Cover Letter Builder</a><span class="sep">·</span>
+  <a href="https://bigo47025.github.io/job-application-tracker/">Job Application Tracker</a><span class="sep">·</span>
+  <a href="https://bigo47025.github.io/job-finder-extension/">Job Finder add-on</a><span class="sep">·</span>
+  <a href="https://bigo47025.github.io/job-post-decoder/">Job Post Decoder</a><span class="sep">·</span>
+  <a href="https://bigo47025.github.io/interview-prep-cards/">Interview Prep Cards</a><span class="sep">·</span>
+  <a href="https://bigo47025.github.io/grok-career-coach/" aria-current="page">Grok Career Coach</a><span class="sep">·</span>
+  <a href="https://github.com/Bigo47025/grok-career-coach">Source on GitHub</a>
+  <span class="disclaimer">Unofficial fan project, not affiliated with xAI or Grok.</span>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="assets/vendor/pdfmake.min.js" defer></script>
+<script type="module" src="assets/js/app.js"></script>
+</body>
+</html>
