@@ -6,6 +6,7 @@
 
 **Paste a job post and your resume. Grok scores the match, rewrites your bullets without inventing anything, drafts a cover letter and preps your interview.**
 
+<a href="https://github.com/Bigo47025/grok-career-coach/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI status for the main branch" src="https://img.shields.io/github/actions/workflow/status/Bigo47025/grok-career-coach/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI"></a>
 <a href="https://bigo47025.github.io/grok-career-coach/"><img alt="Live demo" src="https://img.shields.io/badge/Live_demo-open-4f46e5?style=for-the-badge&logo=githubpages&logoColor=white"></a>
 <img alt="xAI Responses API" src="https://img.shields.io/badge/xAI-Responses_API-111827?style=for-the-badge">
 <img alt="JavaScript" src="https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black">
@@ -95,6 +96,8 @@ python3 -m http.server 8080   # then open http://localhost:8080
 
 #### Tests
 
+GitHub Actions runs both commands on every push and every pull request ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+
 ```sh
 npm test    # 30 unit tests: prompt building, SSE parsing, the API client (fake fetch), JSON repair and validation, diff, import/export, cost math
 npm i --no-save puppeteer-core && npm run e2e
@@ -105,6 +108,7 @@ npm i --no-save puppeteer-core && npm run e2e
 
 ```
 grok-career-coach/
+├── .github/workflows/ci.yml
 ├── index.html
 ├── prompts/            # readable prompt templates + JSON schemas for structured output
 ├── assets/

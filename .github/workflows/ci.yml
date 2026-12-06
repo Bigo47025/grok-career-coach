@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Install browser-test tools
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y poppler-utils
+          npm i --no-save puppeteer-core
+
+      - name: Run headless browser tests
+        run: |
+          chrome="$(command -v google-chrome || command -v google-chrome-stable || true)"
+          if [ -z "$chrome" ]; then
+            echo "Google Chrome was not found. tests/e2e.cjs needs it (or set CHROME)."
+            exit 1
+          fi
+          echo "Using Chrome at $chrome"
+          export CHROME="$chrome"
+          python3 -m http.server 8080 > /tmp/coach-http.log 2>&1 &
+          ready=0
+          for _ in $(seq 1 50); do
+            if curl -sf -o /dev/null http://127.0.0.1:8080/; then
+              ready=1
+              break
+            fi
+            sleep 0.2
+          done
+          if [ "$ready" -ne 1 ]; then
+            echo "Static server did not start. Log:"
+            cat /tmp/coach-http.log
+            exit 1
+          fi
+          npm run e2e
