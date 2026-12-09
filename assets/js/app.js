@@ -1,9 +1,10 @@
 // Grok Career Coach: UI wiring. Logic lives in small modules that are unit tested (see /tests).
-import { MODELS, DEFAULT_MODEL, estimateTokens, expectedOutputTokens, estimateCost, ticksToUsd, formatUsd, modelById } from './cost.js';
-import { TASKS, TONES, buildRequest, requestChars } from './prompts.js';
+import { MODELS, DEFAULT_MODEL, estimateTokens, expectedOutputTokens, ticksToUsd, formatUsd, modelById, combineEstimate } from './cost.js';
+import { TASKS, TONES, buildRequest, requestChars, previewClaims } from './prompts.js';
 import { streamResponse } from './api.js';
-import { parseJSONLoose, parsePartialJSON, validateMatch, validateBullets, validateInterview } from './json.js';
-import { wordDiff, newNumbers } from './diff.js';
+import { parseJSONLoose, parsePartialJSON, validateMatch, validateBullets, validateInterview, validateClaims } from './json.js';
+import { wordDiff } from './diff.js';
+import { reviewFlags, proseFlags, isBlocking } from './claims.js';
 import { builderToText, extractBullets, textToBuilder, applyBullets, parseResumeJSON, isBuilderResume, BUILDER_KEY } from './resume.js';
 import { getKey, setKey, forgetKey, looksLikeKey, loadState, saveState, readBuilderResume } from './store.js';
 import { SAMPLE_JOB, SAMPLE_RESUME, DEMO } from './demo.js';
@@ -14,7 +15,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const TASK_LIST = ['match', 'bullets', 'cover', 'interview'];
 const META = {
   match: { title: 'Match analysis', blurb: 'A calibrated score, the skills you already show, the gaps, and the job-post keywords worth mirroring.' },
-  bullets: { title: 'Tailored bullets', blurb: 'Each bullet rewritten for this job, shown side by side. Accept or reject each one.' },
+  bullets: { title: 'Tailored bullets', blurb: 'Each bullet rewritten for this job, shown side by side. Stretched wording is flagged. Accept or reject each one.' },
   cover: { title: 'Cover letter', blurb: 'A first draft in your chosen tone, using only facts from your resume.' },
   interview: { title: 'Interview prep', blurb: 'The questions you are most likely to get, with STAR outlines drawn from your resume.' },
 };
@@ -25,11 +26,12 @@ const st = {
   job: saved.job || '', resumeText: saved.resumeText || '', resumeObj: saved.resumeObj && isBuilderResume(saved.resumeObj) ? saved.resumeObj : null,
   builderText: saved.builderText || '', model: MODELS.some(m => m.id === saved.model) ? saved.model : DEFAULT_MODEL,
   tone: TONES[saved.tone] ? saved.tone : 'confident', extra: saved.extra || '', count: saved.count || 6,
-  results: saved.results || {}, decisions: saved.decisions || {}, usage: {}, demo: !!saved.demo, tab: 'match',
+  results: saved.results || {}, decisions: saved.decisions || {}, usage: {}, demo: !!saved.demo, verify: !!saved.verify, tab: 'match',
 };
-const running = {}; const streaming = {}; const errors = {}; const thinking = {};
+const running = {}; const streaming = {}; const errors = {}; const thinking = {}; const verifying = {};
+const VERIFIED = new Set(['match', 'bullets', 'cover']);
 let templates = {}, schemas = {}, promptsReady = false;
-const persist = () => saveState({ job: st.job, resumeText: st.resumeText, resumeObj: st.resumeObj, builderText: st.builderText, model: st.model, tone: st.tone, extra: st.extra, count: st.count, results: st.results, decisions: st.decisions, demo: st.demo });
+const persist = () => saveState({ job: st.job, resumeText: st.resumeText, resumeObj: st.resumeObj, builderText: st.builderText, model: st.model, tone: st.tone, extra: st.extra, count: st.count, results: st.results, decisions: st.decisions, demo: st.demo, verify: st.verify });
 
 const resumeObj = () => (st.resumeObj && st.resumeText === st.builderText ? st.resumeObj : textToBuilder(st.resumeText));
 const bullets = () => extractBullets(resumeObj());
@@ -40,8 +42,8 @@ async function copy(text, what = 'Copied') { try { await navigator.clipboard.wri
 
 // ---------- prompts ----------
 async function loadPrompts() {
-  const md = ['system.md', 'match.md', 'bullets.md', 'cover-letter.md', 'interview.md'];
-  const js = ['match.json', 'bullets.json', 'interview.json'];
+  const md = ['system.md', 'match.md', 'bullets.md', 'cover-letter.md', 'interview.md', 'verify.md'];
+  const js = ['match.json', 'bullets.json', 'interview.json', 'verify.json'];
   const get = async (p, kind) => { const r = await fetch('prompts/' + p); if (!r.ok) throw new Error(p); return kind === 'json' ? r.json() : r.text(); };
   const [a, b] = await Promise.all([Promise.all(md.map(f => get(f))), Promise.all(js.map(f => get('schemas/' + f, 'json')))]);
   md.forEach((f, i) => { templates[f] = a[i]; }); js.forEach((f, i) => { schemas[f] = b[i]; });
@@ -50,13 +52,31 @@ async function loadPrompts() {
 function requestFor(task) {
   return buildRequest(task, { templates, schemas, job: st.job, resume: st.resumeText, bullets: bullets(), tone: st.tone, extra: st.extra, count: st.count, model: st.model });
 }
+function verifyBody(claims) {
+  return buildRequest('verify', { templates, schemas, job: '', resume: st.resumeText, claims, model: st.model, bullets: [] });
+}
 function estimate(task) {
   if (!promptsReady) return null;
   try {
     const body = requestFor(task);
     const inTok = estimateTokens(requestChars(body)), outTok = expectedOutputTokens(task, { bullets: bullets().length, count: st.count });
-    return { inTok, outTok, usd: estimateCost(st.model, inTok, outTok) };
+    let extraIn = 0, extraOut = 0;
+    if (VERIFIED.has(task)) {
+      const claims = previewClaims(task, bullets());
+      if (claims.length) {
+        extraIn = estimateTokens(requestChars(verifyBody(claims)));
+        extraOut = expectedOutputTokens('verify', { claims: claims.length });
+      }
+    }
+    return combineEstimate(st.model, inTok, outTok, extraIn, extraOut, !!st.verify && extraIn > 0);
   } catch { return null; }
+}
+function estimateText(task, est, demo) {
+  if (demo) return 'Example output · no API call · $0';
+  if (!est) return '';
+  let line = `≈ ${k(est.inTok)} tokens in / ~${k(est.outTok)} out · about ${formatUsd(est.usd)} with ${modelById(st.model).id}`;
+  if (VERIFIED.has(task) && est.extraUsd > 0) line += est.verify ? ` · includes a claim check (about ${formatUsd(est.extraUsd)} of this)` : ` · claim check off (about ${formatUsd(est.extraUsd)} more to turn it on)`;
+  return line;
 }
 const k = n => (n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
 
@@ -75,6 +95,8 @@ function initKey() {
   $('#model').innerHTML = MODELS.map(m => `<option value="${m.id}">${esc(m.label)} · $${m.input}/$${m.output} per 1M tokens</option>`).join('');
   $('#model').value = st.model;
   $('#model').addEventListener('change', e => { st.model = e.target.value; persist(); renderAll(); });
+  const toggle = $('#verifyToggle');
+  if (toggle) { toggle.checked = !!st.verify; toggle.addEventListener('change', e => { st.verify = e.target.checked; persist(); renderAll(); }); }
   $('#keyInput').addEventListener('focus', e => { if (e.target.dataset.masked) { e.target.value = ''; e.target.dataset.masked = ''; } });
   $('#keyShow').addEventListener('click', e => { const i = $('#keyInput'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; e.target.textContent = show ? 'Hide' : 'Show'; e.target.setAttribute('aria-pressed', show); });
   $('#keySave').addEventListener('click', () => {
@@ -195,11 +217,60 @@ async function runTask(task) {
     st.results[task].demo = demo;
     st.usage[task] = out.usage;
     if (task === 'bullets') { st.decisions = {}; }
+    if (!demo && st.verify && VERIFIED.has(task)) await verifyResult(task, ctrl, key);
   } catch (e) {
     errors[task] = { kind: e.kind || 'error', message: e.message, partial: e.partial };
   } finally {
-    cancelAnimationFrame(raf); delete running[task]; delete streaming[task]; thinking[task] = false;
+    cancelAnimationFrame(raf); delete running[task]; delete streaming[task]; thinking[task] = false; verifying[task] = false;
     persist(); renderPanel(task); if (task === 'bullets' || task === 'cover') renderPanel('export');
+  }
+}
+function claimsFromResult(task) {
+  if (task === 'bullets' && st.results.bullets) return st.results.bullets.data.filter(b => (b.rewritten || '').trim() && b.rewritten.trim() !== (b.original || '').trim()).slice(0, 40).map(b => ({ id: b.id, text: b.rewritten }));
+  if (task === 'match' && st.results.match) {
+    const d = st.results.match.data;
+    const claims = [];
+    if (d.summary) claims.push({ id: 'summary', text: d.summary });
+    (d.strengths || []).slice(0, 3).forEach((s, i) => { if (s) claims.push({ id: 'strength-' + i, text: s }); });
+    return claims;
+  }
+  if (task === 'cover' && st.results.cover) return String(st.results.cover.text || '').split(/\n\s*\n/).map(s => s.trim()).filter(s => s.length > 40).slice(0, 8).map((p, i) => ({ id: 'p' + i, text: p }));
+  return [];
+}
+function applyVerdicts(task, sent, claims) {
+  const byId = new Map((claims || []).map(c => [c.id, c]));
+  if (task === 'bullets') {
+    for (const b of st.results.bullets.data) { const c = byId.get(b.id); if (c) b.claim = { ...c, forText: b.rewritten }; }
+    return;
+  }
+  st.results[task].claims = sent.map(s => { const c = byId.get(s.id); return c ? { ...c, sentence: s.text } : null; }).filter(Boolean);
+}
+function addUsage(a, b) {
+  if (!b) return a; if (!a) return b;
+  const n = key => (Number(a[key]) || 0) + (Number(b[key]) || 0);
+  const out = { input_tokens: n('input_tokens'), output_tokens: n('output_tokens') };
+  if (a.cost_in_usd_ticks != null || b.cost_in_usd_ticks != null) out.cost_in_usd_ticks = n('cost_in_usd_ticks');
+  const ar = a.output_tokens_details && a.output_tokens_details.reasoning_tokens || 0;
+  const br = b.output_tokens_details && b.output_tokens_details.reasoning_tokens || 0;
+  if (ar || br) out.output_tokens_details = { reasoning_tokens: ar + br };
+  return out;
+}
+async function verifyResult(task, ctrl, key) {
+  const checked = claimsFromResult(task);
+  if (!checked.length) return;
+  verifying[task] = true;
+  renderPanel(task);
+  try {
+    const vout = await streamResponse({ key, body: verifyBody(checked), signal: ctrl.signal, onDelta: () => {} });
+    let parsed;
+    try { parsed = validateClaims(parseJSONLoose(vout.text)); }
+    catch { st.results[task].verifyNote = 'Claim check replied in an unexpected shape. Local checks still apply.'; return; }
+    applyVerdicts(task, checked, parsed.value.claims);
+    st.usage[task] = addUsage(st.usage[task], vout.usage);
+    if (!parsed.ok) st.results[task].verifyNote = 'Claim check returned an incomplete reply. Local checks still apply.';
+  } catch (e) {
+    if (e.kind === 'stopped') throw e;
+    st.results[task].verifyNote = 'Claim check did not finish. Local checks still apply.';
   }
 }
 function finalize(task, text, sent) {
@@ -214,7 +285,7 @@ async function runAll() { for (const t of TASK_LIST) { if (errors.__stopAll) bre
 // ---------- rendering ----------
 function header(task) {
   const r = !!running[task], demo = isDemo(), est = estimate(task);
-  const estTxt = demo ? 'Example output · no API call · $0' : est ? `≈ ${k(est.inTok)} tokens in / ~${k(est.outTok)} out · about ${formatUsd(est.usd)} with ${modelById(st.model).id}` : '';
+  const estTxt = estimateText(task, est, demo);
   const u = st.usage[task];
   const usageTxt = u ? `Used ${k(u.input_tokens || 0)} in / ${k(u.output_tokens || 0)} out${u.output_tokens_details && u.output_tokens_details.reasoning_tokens ? ` (${k(u.output_tokens_details.reasoning_tokens)} thinking)` : ''}${u.cost_in_usd_ticks != null ? ` · cost ${formatUsd(ticksToUsd(u.cost_in_usd_ticks))}` : ''}` : '';
   return `<div class="ph">
@@ -229,30 +300,42 @@ function header(task) {
 }
 function statusBox(task) {
   if (running[task]) {
+    if (verifying[task]) return `<div class="status live" role="status"><span class="spin" aria-hidden="true"></span>Checking each claim against your resume…</div>`;
     const n = (streaming[task] || '').length;
     return `<div class="status live" role="status"><span class="spin" aria-hidden="true"></span>${n ? `Streaming… ${k(n)} characters` : thinking[task] ? 'Grok is thinking…' : 'Sending to Grok…'}</div>`;
   }
-  const e = errors[task]; if (!e) return '';
+  const note = st.results[task] && st.results[task].verifyNote ? `<div class="status warn" role="status">${esc(st.results[task].verifyNote)}</div>` : '';
+  const e = errors[task]; if (!e) return note;
   const title = { auth: 'API key problem', rate: 'Rate limited', network: 'Network problem', timeout: 'Timed out', stopped: 'Stopped', parse: 'Unexpected reply', model: 'Model unavailable', input: 'Missing input', server: 'xAI server error' }[e.kind] || 'Something went wrong';
-  return `<div class="status ${e.kind === 'stopped' ? 'info' : e.kind === 'input' ? 'warn' : 'bad'}" role="alert"><strong>${title}.</strong> ${esc(e.message)}${e.partial ? ' <span class="hint">The partial reply is kept below.</span>' : ''}</div>`;
+  return `<div class="status ${e.kind === 'stopped' ? 'info' : e.kind === 'input' ? 'warn' : 'bad'}" role="alert"><strong>${title}.</strong> ${esc(e.message)}${e.partial ? ' <span class="hint">The partial reply is kept below.</span>' : ''}</div>` + note;
 }
 function exampleTag(task) { const r = st.results[task]; return (running[task] ? isDemo() : r && r.demo) ? '<span class="tag-example">Example output</span>' : ''; }
 
+function claimHtml(flags, area, extra = '') {
+  return (flags || []).filter(f => f.kind === 'stretch').map((f, i) => {
+    const offer = f.safer && f.safer.trim() && f.safer.trim() !== (f.sentence || '').trim();
+    return `<div class="claim" role="note"><span class="pill bad">${esc(f.text)}</span><p>${esc(f.why)}</p>${f.quote ? `<p class="src">From your resume: <q>${esc(f.quote)}</q></p>` : ''}${offer ? `<button type="button" class="btn sm" data-safer-area="${area}" data-safer-i="${i}" ${extra}>Use safer wording</button>` : ''}</div>`;
+  }).join('');
+}
+function liveClaims(claims, text) { return (claims || []).filter(c => !c.sentence || String(text || '').includes(c.sentence)); }
 function renderMatch(d, partial) {
   if (!d) return '';
   const score = d.score | 0, tone = score >= 75 ? 'ok' : score >= 55 ? 'warn' : 'bad';
+  const claims = partial ? [] : ((st.results.match && st.results.match.claims) || []);
+  const summaryFlags = partial ? [] : proseFlags(d.summary || '', st.resumeText, liveClaims(claims.filter(c => c.id === 'summary'), d.summary || ''));
   return `<div class="match">
     <div class="score-card">
       <div class="ring ${tone}" style="--p:${score}" role="img" aria-label="Match score ${score} out of 100"><span>${score}</span><small>/100</small></div>
       <div><h3>${score >= 75 ? 'Strong match' : score >= 55 ? 'Promising, with gaps' : 'Long shot as written'}</h3><p>${esc(d.summary)}</p></div>
     </div>
+    ${claimHtml(summaryFlags, 'match-summary')}
     <div class="cols">
       <div class="box"><h3><span class="pill ok">${(d.matched_skills || []).length}</span> You already show</h3><ul class="list">${(d.matched_skills || []).map(m => `<li><strong>${esc(m.skill)}</strong>${m.evidence ? `<q>${esc(m.evidence)}</q>` : ''}</li>`).join('')}</ul></div>
       <div class="box"><h3><span class="pill bad">${(d.missing_skills || []).length}</span> Gaps</h3><ul class="list">${(d.missing_skills || []).map(m => `<li><strong>${esc(m.skill)}</strong> <span class="badge ${m.importance}">${m.importance === 'must' ? 'Required' : 'Nice to have'}</span><span class="sub">${esc(m.suggestion)}</span></li>`).join('')}</ul></div>
     </div>
     ${(d.keywords_to_mirror || []).length ? `<div class="box"><h3>Keywords to mirror <span class="hint">click to copy</span></h3><div class="chips">${d.keywords_to_mirror.map(w => `<button type="button" class="chip" data-copy="${esc(w)}">${esc(w)}</button>`).join('')}</div></div>` : ''}
     <div class="cols">
-      ${(d.strengths || []).length ? `<div class="box"><h3>Strengths</h3><ul class="dots">${d.strengths.map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
+      ${(d.strengths || []).length ? `<div class="box"><h3>Strengths</h3><ul class="dots">${d.strengths.map((s, i) => `<li>${esc(s)}${partial ? '' : claimHtml(proseFlags(s, st.resumeText, liveClaims(claims.filter(c => c.id === 'strength-' + i), s)), 'match-strength', `data-safer-s="${i}"`)}</li>`).join('')}</ul></div>` : ''}
       ${(d.risks || []).length ? `<div class="box"><h3>Risks to address</h3><ul class="dots">${d.risks.map(s => `<li>${esc(s)}</li>`).join('')}</ul></div>` : ''}
     </div>
     ${partial ? '' : `<div class="row end"><button type="button" class="btn sm" data-copy-match>Copy analysis</button></div>`}
@@ -268,27 +351,27 @@ function renderBullets(list, partial) {
     let g = groups[groups.length - 1]; if (!g || g.ctx !== ctx) groups.push(g = { ctx, items: [] }); g.items.push({ ...b, original: b.original || (src && src.text) || '' });
   }
   const acc = Object.values(st.decisions).filter(d => d.accepted).length;
-  return `<div class="warnbox"><strong>Never invents experience.</strong> Grok is instructed to keep every fact from your original bullet. This app also flags any number that isn't in your resume and any rewrite the model itself marks as changing a fact. Read each line before you accept it.</div>
+  return `<div class="warnbox"><strong>Never invents experience.</strong> Grok is told to keep every fact from your original bullet. This app flags a new number, a rewrite the model marks as changing a fact, and wording that upgrades what you did, such as "presented to leadership" when your resume only says the work was for the leadership team. Accept all unflagged skips those lines.</div>
   ${partial ? '' : `<div class="row between"><span class="hint" id="accCount">${acc} of ${list.length} accepted</span><span class="row"><button type="button" class="btn sm" data-accept-safe>Accept all unflagged</button><button type="button" class="btn sm ghost" data-reset-dec>Reset</button></span></div>`}
   ${groups.map(g => `<div class="bgroup">${g.ctx ? `<h3 class="bctx">${esc(g.ctx)}</h3>` : ''}${g.items.map(b => bulletCard(b, resumeText, partial)).join('')}</div>`).join('')}`;
 }
 function flagsFor(b, resumeText) {
-  const flags = [];
-  if (b.changed_facts) flags.push({ cls: 'bad', text: 'Model says a fact changed' });
-  const nn = newNumbers(b.original, b.rewritten, resumeText); if (nn.length) flags.push({ cls: 'bad', text: 'New number not in your resume: ' + nn.join(', ') });
-  if (/\[add a number[^\]]*\]/i.test(b.rewritten)) flags.push({ cls: 'warn', text: 'Fill in the [add a number] placeholder' });
-  return flags;
+  const claim = b.claim && b.claim.forText === b.rewritten ? b.claim : null;
+  return reviewFlags({ original: b.original, rewritten: b.rewritten, changed_facts: b.changed_facts, claim }, resumeText);
 }
 function bulletCard(b, resumeText, partial) {
   const dec = st.decisions[b.id] || {}; const text = dec.text != null ? dec.text : b.rewritten;
   const parts = wordDiff(b.original, text); const flags = flagsFor({ ...b, rewritten: text }, resumeText);
+  const plain = flags.filter(f => f.kind !== 'stretch');
   const state = dec.accepted === true ? 'accepted' : dec.accepted === false ? 'rejected' : '';
-  return `<article class="bcard ${state}" data-bid="${esc(b.id)}">
+  const flagged = flags.some(f => f.cls === 'bad' || f.kind === 'stretch');
+  return `<article class="bcard ${state}${flagged ? ' flagged' : ''}" data-bid="${esc(b.id)}">
     <div class="bcols">
       <div class="bside"><span class="lbl">Original</span><p>${diffHtml(parts, 'old')}</p></div>
       <div class="bside new"><span class="lbl">Tailored</span>${dec.editing ? `<textarea class="bedit" aria-label="Edit tailored bullet">${esc(text)}</textarea>` : `<p>${diffHtml(parts, 'new')}</p>`}</div>
     </div>
-    ${flags.length || (b.keywords_used || []).length || b.note ? `<div class="bmeta">${flags.map(f => `<span class="pill ${f.cls}">${esc(f.text)}</span>`).join('')}${(b.keywords_used || []).map(w => `<span class="kw">${esc(w)}</span>`).join('')}${b.note ? `<span class="note">${esc(b.note)}</span>` : ''}</div>` : ''}
+    ${plain.length || (b.keywords_used || []).length || b.note ? `<div class="bmeta">${plain.map(f => `<span class="pill ${f.cls}">${esc(f.text)}</span>`).join('')}${(b.keywords_used || []).map(w => `<span class="kw">${esc(w)}</span>`).join('')}${b.note ? `<span class="note">${esc(b.note)}</span>` : ''}</div>` : ''}
+    ${claimHtml(flags, 'bullet')}
     ${partial ? '' : `<div class="bact">
       ${dec.editing ? `<button type="button" class="btn sm primary" data-save-edit>Save edit</button>` : `<button type="button" class="btn sm ${state === 'accepted' ? 'primary' : ''}" data-accept aria-pressed="${state === 'accepted'}">${state === 'accepted' ? 'Accepted' : 'Accept'}</button>
       <button type="button" class="btn sm ${state === 'rejected' ? 'danger' : ''}" data-reject aria-pressed="${state === 'rejected'}">${state === 'rejected' ? 'Rejected' : 'Keep original'}</button>
@@ -305,7 +388,9 @@ function renderCoverControls() {
 function renderCover(text, partial) {
   if (!text) return '';
   const words = text.split(/\s+/).filter(Boolean).length;
+  const flags = partial ? [] : proseFlags(text, st.resumeText, liveClaims(st.results.cover && st.results.cover.claims, text));
   return `<div class="cover">
+    ${claimHtml(flags, 'cover')}
     ${partial ? `<div class="paper streaming">${esc(text)}</div>` : `<label class="field"><span>Draft (edit freely, ${words} words)</span><textarea id="coverText" class="paper" rows="18">${esc(text)}</textarea></label>
     <div class="row end wrap"><button type="button" class="btn sm" data-copy-cover>Copy</button><button type="button" class="btn sm" data-cover-txt>Download .txt</button><button type="button" class="btn sm primary" data-cover-pdf>Download PDF</button></div>`}
   </div>`;
@@ -388,6 +473,54 @@ function reportMd() {
   return out.join('\n');
 }
 
+function applySafer(btn) {
+  const area = btn.dataset.saferArea;
+  const i = Number(btn.dataset.saferI) || 0;
+  if (area === 'bullet') {
+    const id = btn.closest('.bcard') && btn.closest('.bcard').dataset.bid;
+    const b = id && st.results.bullets && st.results.bullets.data.find(x => x.id === id);
+    if (!b) return;
+    const d = st.decisions[id] || {};
+    const text = d.text != null ? d.text : b.rewritten;
+    const flags = flagsFor({ ...b, rewritten: text }, st.resumeText).filter(f => f.kind === 'stretch');
+    const f = flags[i];
+    if (!f || !f.safer) return;
+    st.decisions[id] = { ...d, text: f.safer, editing: false, accepted: null };
+    persist(); renderPanel('bullets'); renderExport(); toast('Replaced with safer wording');
+    return;
+  }
+  if (area === 'match-summary' && st.results.match) {
+    const d = st.results.match.data;
+    const flags = proseFlags(d.summary, st.resumeText, liveClaims((st.results.match.claims || []).filter(c => c.id === 'summary'), d.summary));
+    const f = flags[i];
+    if (!f || !f.safer) return;
+    d.summary = f.sentence && d.summary.includes(f.sentence) ? d.summary.replace(f.sentence, f.safer) : f.safer;
+    st.results.match.claims = (st.results.match.claims || []).filter(c => c.id !== 'summary');
+    persist(); renderPanel('match'); toast('Replaced with safer wording');
+    return;
+  }
+  if (area === 'match-strength' && st.results.match) {
+    const d = st.results.match.data;
+    const si = Number(btn.dataset.saferS);
+    const flags = proseFlags(d.strengths[si], st.resumeText, liveClaims((st.results.match.claims || []).filter(c => c.id === 'strength-' + si), d.strengths[si]));
+    const f = flags[i];
+    if (!f || !f.safer) return;
+    d.strengths[si] = f.sentence && d.strengths[si].includes(f.sentence) ? d.strengths[si].replace(f.sentence, f.safer) : f.safer;
+    st.results.match.claims = (st.results.match.claims || []).filter(c => c.id !== 'strength-' + si);
+    persist(); renderPanel('match'); toast('Replaced with safer wording');
+    return;
+  }
+  if (area === 'cover' && st.results.cover) {
+    const text = st.results.cover.text || '';
+    const flags = proseFlags(text, st.resumeText, liveClaims(st.results.cover.claims, text));
+    const f = flags[i];
+    if (!f || !f.safer) return;
+    st.results.cover.text = f.sentence && text.includes(f.sentence) ? text.replace(f.sentence, f.safer) : f.safer;
+    st.results.cover.claims = [];
+    persist(); renderPanel('cover'); toast('Replaced with safer wording');
+  }
+}
+
 // ---------- events ----------
 function initEvents() {
   document.addEventListener('click', async e => {
@@ -406,7 +539,8 @@ function initEvents() {
     else if ('accept' in t.dataset || 'reject' in t.dataset) { const d = st.decisions[id] || {}; const want = 'accept' in t.dataset; d.accepted = d.accepted === want ? null : want; st.decisions[id] = d; persist(); renderPanel('bullets'); renderExport(); }
     else if ('edit' in t.dataset) { const b = st.results.bullets.data.find(x => x.id === id); st.decisions[id] = { ...(st.decisions[id] || {}), editing: true, text: (st.decisions[id] || {}).text ?? b.rewritten }; renderPanel('bullets'); const ta = document.querySelector(`[data-bid="${CSS.escape(id)}"] textarea`); ta && ta.focus(); }
     else if ('saveEdit' in t.dataset) { const ta = card.querySelector('textarea'); st.decisions[id] = { accepted: true, text: ta.value.trim(), editing: false }; persist(); renderPanel('bullets'); renderExport(); }
-    else if ('acceptSafe' in t.dataset) { for (const b of st.results.bullets.data) { const d = st.decisions[b.id] || {}; const txt = d.text != null ? d.text : b.rewritten; if (d.accepted == null && !flagsFor({ ...b, rewritten: txt }, st.resumeText).some(f => f.cls === 'bad') && txt !== b.original) st.decisions[b.id] = { ...d, accepted: true }; } persist(); renderPanel('bullets'); renderExport(); toast('Accepted every rewrite without a red flag'); }
+    else if ('acceptSafe' in t.dataset) { for (const b of st.results.bullets.data) { const d = st.decisions[b.id] || {}; const txt = d.text != null ? d.text : b.rewritten; if (d.accepted == null && !isBlocking(flagsFor({ ...b, rewritten: txt }, st.resumeText)) && txt !== b.original) st.decisions[b.id] = { ...d, accepted: true }; } persist(); renderPanel('bullets'); renderExport(); toast('Accepted every rewrite that was not flagged'); }
+    else if (t.dataset.saferArea) applySafer(t);
     else if ('resetDec' in t.dataset) { st.decisions = {}; persist(); renderPanel('bullets'); renderExport(); }
     else if ('exportJson' in t.dataset) { const out = applyBullets(resumeObj(), decisionsList()); download(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }), `${slug(out.contact.name)}-resume-tailored.json`); toast('Saved. Open it in Resume Builder → File → Open a backup'); }
     else if ('copyBullets' in t.dataset) copy(decisionsList().filter(d => d.accepted).map(d => '- ' + d.text).join('\n'), 'Accepted bullets copied');
@@ -417,7 +551,7 @@ function initEvents() {
     if (e.target.id === 'qcount') { st.count = +e.target.value; persist(); renderPanel('interview'); }
   });
   document.addEventListener('input', e => {
-    if (e.target.id === 'extra') { st.extra = e.target.value; persist(); const est = document.querySelector('[data-est="cover"]'); const x = estimate('cover'); if (est && x && !isDemo()) est.firstChild.textContent = `≈ ${k(x.inTok)} tokens in / ~${k(x.outTok)} out · about ${formatUsd(x.usd)} with ${st.model}`; }
+    if (e.target.id === 'extra') { st.extra = e.target.value; persist(); const est = document.querySelector('[data-est="cover"]'); const x = estimate('cover'); if (est && x && !isDemo()) est.firstChild.textContent = estimateText('cover', x, false); }
     if (e.target.id === 'coverText' && st.results.cover) { st.results.cover.text = e.target.value; persist(); }
   });
 }

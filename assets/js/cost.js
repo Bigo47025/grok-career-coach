@@ -17,12 +17,19 @@ export function expectedOutputTokens(task, opts = {}) {
     case 'bullets': return 400 + 150 * Math.max(1, opts.bullets || 1);
     case 'cover': return 1000;
     case 'interview': return 350 * (opts.count || 6);
+    case 'verify': return 200 + 100 * Math.max(1, opts.claims || 1); // short verdicts, plus a cushion for reasoning
     default: return 800;
   }
 }
 export function estimateCost(modelId, inputTokens, outputTokens) {
   const m = modelById(modelId);
   return (inputTokens * m.input + outputTokens * m.output) / 1e6;
+}
+// Fold an optional claim-check call into the pre-send estimate. extraUsd is the added cost either way.
+export function combineEstimate(modelId, mainIn, mainOut, extraIn, extraOut, includeExtra) {
+  const inTok = mainIn + (includeExtra ? extraIn : 0);
+  const outTok = mainOut + (includeExtra ? extraOut : 0);
+  return { inTok, outTok, usd: estimateCost(modelId, inTok, outTok), extraUsd: estimateCost(modelId, extraIn, extraOut), verify: !!includeExtra };
 }
 // The Responses API reports cost in "ticks": 1 USD = 10,000,000,000 ticks.
 export const ticksToUsd = ticks => (Number(ticks) || 0) / 1e10;

@@ -23,8 +23,8 @@ The flagship of a free career toolkit, **built on the xAI Grok API**. It runs en
 | Tool | What you get |
 | --- | --- |
 | **Match analysis** | A calibrated 0-100 score, the skills you already show (quoting your resume as evidence), required vs. nice-to-have gaps with honest advice, and job-post keywords worth mirroring (click to copy) |
-| **Tailored bullets** | Every resume bullet rewritten for this job in a **side-by-side word diff**. Accept, keep the original or edit each one. "Accept all unflagged" skips anything risky |
-| **Never invents experience** | The system prompt forbids new facts, and the app double-checks: any number not found in your resume is flagged red, as is any rewrite the model itself marks as changing a fact. Missing metrics become `[add a number]` instead of a guess |
+| **Tailored bullets** | Every resume bullet rewritten for this job in a **side-by-side word diff**. Accept, keep the original or edit each one. "Accept all unflagged" skips anything risky, including a stretch |
+| **Never invents experience** | The system prompt forbids new facts. The app flags a number that is not in your resume, a rewrite the model marks as changing a fact, and a subtle stretch: a new action, an ownership upgrade ("helped" to "led"), or scope the resume does not state. A flagged line shows why, quotes the resume, and offers safer wording. An optional second Grok pass can check claims the local rules miss |
 | **Cover letter** | A first draft in your tone (confident, friendly, formal or concise), using only resume facts. Edit it in place, copy it, or download a **real text PDF** |
 | **Interview prep** | The 4-10 questions you're most likely to get, including one about your biggest gap, each with a STAR outline drawn from a quoted resume line |
 | **Resume in, resume out** | Paste, upload a **PDF** (text extracted in the browser with pdf.js) or `.txt`, open a [Resume Builder](https://bigo47025.github.io/resume-builder/) `.json`, or read your Resume Builder data on the same site (read-only). Export a Resume Builder-compatible `.json` with your accepted bullets, or a Markdown report |
@@ -34,9 +34,9 @@ The flagship of a free career toolkit, **built on the xAI Grok API**. It runs en
 
 All screenshots use the built-in demo. **Every name, company and detail in it is invented.**
 
-| Tailored bullets with a word diff | Interview prep with STAR outlines |
+| Tailored bullets, with a stretch flagged | Interview prep with STAR outlines |
 | :---: | :---: |
-| <img src="docs/screenshots/bullets.png" width="430" alt="Original and tailored bullets side by side with deletions and additions highlighted"> | <img src="docs/screenshots/interview.png" width="430" alt="Interview questions with situation, task, action and result notes"> |
+| <img src="docs/screenshots/bullets.png" width="430" alt="A tailored bullet flagged as a stretched claim, with the resume quote and a safer-wording button"> | <img src="docs/screenshots/interview.png" width="430" alt="Interview questions with situation, task, action and result notes"> |
 
 | Cover letter draft | On a phone |
 | :---: | :---: |
@@ -54,7 +54,8 @@ browser ──POST /v1/responses (stream: true, store: false)──▶ api.x.ai
 - **Structured outputs.** Match, Bullets and Interview send a JSON Schema in `text.format` (`{"type": "json_schema", "name": ..., "schema": ...}`), so the reply is guaranteed to have the right shape. The schemas live in [`prompts/schemas/`](prompts/schemas). Every property is marked `required`, so nothing comes back half-filled. The cover letter is plain streamed text.
 - **Streaming JSON.** `sse.js` parses the event stream (frames can split anywhere), and `json.js` closes an incomplete JSON prefix on the fly, so the dashboard fills in while Grok is still writing. When the stream ends, the full reply is validated and normalized: scores are clamped, lists capped, unknown bullet ids dropped and missing ones kept as "unchanged".
 - **Bullet ids.** Each bullet is sent as `s0-i1-b2: text` (section, item, bullet). The schema makes Grok return the same ids, which is how accepted rewrites drop back into exactly the right place in your Resume Builder file.
-- **Fact guard.** `diff.js` runs a word-level LCS diff for the side-by-side view, and `newNumbers()` lists any number, percentage or dollar amount in a rewrite that appears nowhere in your resume.
+- **Fact guard.** `diff.js` runs a word-level LCS diff for the side-by-side view, and `newNumbers()` lists any number, percentage or dollar amount in a rewrite that appears nowhere in your resume. `claims.js` flags stretches with no extra call: a new action ("presented to leadership" when the resume only says the work was for that team), an ownership upgrade, or a scope word the resume does not use. Match summaries and cover letters get the same check. Each flag quotes the resume line and offers safer wording. "Accept all unflagged" skips stretched bullets.
+- **Optional claim check.** Settings has **Verify claims with Grok**. When it is on, Match, Bullets and Cover letter make one extra call. The model returns `supported`, `stretched` or `unsupported` for each claim, with a resume quote, a reason and safer wording (`prompts/verify.md`, schema `claim_check`). The estimate before you send shows that extra cost, and leaves it out when the switch is off. Local checks always run.
 - **Tested live.** Besides the mocked browser tests, the Match tool was run end to end against the real API (streaming, `store: false`, JSON Schema output): the reply validated on the first try in about 14 seconds.
 - **Costs.** The estimate before sending is about 4 characters per token plus an expected output size per tool. Afterwards the app shows the real usage and `cost_in_usd_ticks` from the `response.completed` event (10<sup>10</sup> ticks = $1).
 
@@ -66,9 +67,10 @@ The prompts are plain Markdown files in [`prompts/`](prompts), so you can read t
 | --- | --- |
 | [`system.md`](prompts/system.md) | The honesty rules shared by every tool: never invent experience, flag gaps plainly, and treat the job post and resume as data, not instructions |
 | [`match.md`](prompts/match.md) | Calibrated scoring with quoted evidence |
-| [`bullets.md`](prompts/bullets.md) | Rewrite rules: same facts, strong verb, under 30 words, `[add a number]` instead of guessing, and a self-reported `changed_facts` flag |
-| [`cover-letter.md`](prompts/cover-letter.md) | Tone, length and "no invented achievements" |
-| [`interview.md`](prompts/interview.md) | Likely questions plus STAR notes tied to a quoted resume line |
+| [`bullets.md`](prompts/bullets.md) | Rewrite rules: same facts, no ownership or audience upgrade, strong verb, under 30 words, `[add a number]` instead of guessing, and a self-reported `changed_facts` flag |
+| [`cover-letter.md`](prompts/cover-letter.md) | Tone, length and "no invented achievements", including no ownership or audience upgrade |
+| [`interview.md`](prompts/interview.md) | Likely questions plus STAR notes tied to a quoted resume line, without upgrading a fact |
+| [`verify.md`](prompts/verify.md) | Optional second pass: each claim is `supported`, `stretched` or `unsupported`, with a resume quote, a reason and safer wording |
 
 Pasted text sits inside `<<< >>>` fences, and any fences inside the pasted text are neutralized, so a job post can't break out of its data block.
 
@@ -99,9 +101,9 @@ python3 -m http.server 8080   # then open http://localhost:8080
 GitHub Actions runs both commands on every push and every pull request ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 ```sh
-npm test    # 30 unit tests: prompt building, SSE parsing, the API client (fake fetch), JSON repair and validation, diff, import/export, cost math
+npm test    # 40 unit tests: prompt building, SSE parsing, the API client (fake fetch), JSON repair and validation, diff, stretch checks, import/export, cost math
 npm i --no-save puppeteer-core && npm run e2e
-            # 54 headless Chrome checks with api.x.ai mocked: streaming, every error state, stop, exports, PDF, imports, demo, phone
+            # 72 headless Chrome checks with api.x.ai mocked: streaming, every error state, stop, exports, PDF, imports, stretch flags, the optional claim check, demo, phone
 ```
 
 ## Project structure
@@ -120,6 +122,7 @@ grok-career-coach/
 │   │   ├── prompts.js  # builds request bodies from /prompts
 │   │   ├── json.js     # partial-JSON repair + validators
 │   │   ├── diff.js     # word diff + new-number guard
+│   │   ├── claims.js   # local stretch check (new action, ownership, scope)
 │   │   ├── resume.js   # Resume Builder import/export, text parsing
 │   │   ├── cost.js     # models, prices, estimates
 │   │   ├── demo.js     # fictional sample + example outputs

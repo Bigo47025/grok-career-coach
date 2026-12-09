@@ -55,6 +55,16 @@ code{font-family:ui-monospace,Menlo,monospace;font-size:12px;background:var(--so
 .bgroup{margin-top:14px}.bctx{font-size:13px;color:var(--muted);margin:0 0 8px;text-transform:uppercase;letter-spacing:.04em}
 .bcard{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden;background:#fff}
 .bcard.accepted{border-color:#86efac;box-shadow:inset 4px 0 0 var(--ok)}.bcard.rejected{opacity:.75;box-shadow:inset 4px 0 0 var(--line-2)}
+.bcard.flagged{box-shadow:inset 4px 0 0 var(--bad)}
+.bcard.flagged.accepted{box-shadow:inset 4px 0 0 var(--ok)}
+.claim{margin:0 0 10px;padding:8px 10px;background:var(--bad-soft);border:1px solid #fecaca;border-radius:8px;font-size:13px}
+.bcard .claim{margin:0 14px 10px}
+.claim p{margin:4px 0}
+.claim .src{margin:4px 0 6px}
+.claim q{font-style:normal;color:var(--ink)}
+.checkline{display:flex;gap:8px;align-items:flex-start;margin-top:4px;font-size:13px;line-height:1.45}
+.checkline input{margin-top:3px;flex:none}
+.checkline .hint{display:block}
 .bcols{display:grid;grid-template-columns:1fr 1fr}
 .bside{padding:12px 14px}.bside.new{background:#f8fafc;border-left:1px solid var(--line)}
 .bside p{margin:4px 0 0;font-size:14px;line-height:1.5}
